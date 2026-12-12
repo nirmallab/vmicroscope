@@ -1,0 +1,14 @@
+vmicroscope - code and model weights
+Copyright (c) 2026 Nirmal Lab
+
+This work (source code, documentation and the released model weights) is licensed under the
+Creative Commons Attribution-NonCommercial 4.0 International License (CC BY-NC 4.0).
+
+You are free to share and adapt the material for non-commercial purposes, provided you give appropriate credit,
+provide a link to the license, and indicate if changes were made. Commercial use requires separate permission.
+
+Full legal code: https://creativecommons.org/licenses/by-nc/4.0/legalcode
+Summary:        https://creativecommons.org/licenses/by-nc/4.0/
+
+The virtual-microscope weights were trained on the PLISM dataset; users must also comply with the terms of the datasets
+they use with this tool.
