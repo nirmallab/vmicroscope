@@ -49,8 +49,11 @@ def compartment_labels(x8: np.ndarray, model) -> np.ndarray:
     inverted greyscale (H&E nuclei are dark), diameter 17 px at ~0.44 um/px."""
     from scipy import ndimage
 
-    grey = [im.astype(np.float32).mean(-1) for im in x8]
-    masks, *_ = model.eval(grey, diameter=17, channels=[0, 0], invert=True, batch_size=64)
+    # Nuclei are dark in H&E, so the greyscale is inverted. Done explicitly rather than with Cellpose's `invert=True`,
+    # which returns no nuclei with cellpose 3.0.9 + numpy 2 (tests/test_maps.py). Equivalent: Cellpose's percentile
+    # normalisation commutes with the inversion.
+    grey = [255.0 - im.astype(np.float32).mean(-1) for im in x8]
+    masks, *_ = model.eval(grey, diameter=17, channels=[0, 0], invert=False, batch_size=64)
     out = np.zeros(x8.shape[:3], np.int64)
     for j, im in enumerate(x8):
         tis = K.od(im).sum(-1) > 0.15
