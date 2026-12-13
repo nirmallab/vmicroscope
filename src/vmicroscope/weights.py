@@ -21,7 +21,7 @@ RELEASE_URL = "https://github.com/nirmallab/vmicroscope/releases/download/weight
 DEFAULT_DIR = Path.home() / ".cache" / "vmicroscope" / "weights"
 SCANNERS = ["GT450", "P", "S210", "S360", "S60", "SQ"]  # PLISM scanner codes, in the networks' embedding order
 COLOUR_PROFILE = "S60"  # colour anchor (fixed); the texture target is selectable (--texture-target)
-TEXTURE_DEFAULT = "S60"
+TEXTURE_DEFAULT = "S210"  # R16.44: sharpest target that passes the biology gate (nucleus F1/count/area/OD)
 RS = 8.0
 
 

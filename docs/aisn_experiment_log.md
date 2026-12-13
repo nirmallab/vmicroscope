@@ -3809,6 +3809,248 @@ Across the four tested targets, fidelity ranks S60 0.736 > SQ 0.732 > S210 0.730
 - Adequacy is supported only indirectly: external generalisation (SCORPION, PAR) and information preservation (G3b).
 - A step / validation‑loss study (R16.43) has been proposed to the user.
 
+### R16.43a.0 — 2026‑12‑12 — Pre‑registration: blur / defocus sweep of the current VM (baseline before a restoration retrain)
+
+User: "we need significant addition in blur, defocus and related augmentation up to 5 microns … is it that we show the blur and reconstruct the original from the blur?"
+
+**Answer recorded.** No. The generator learns *source scanner → real target scanner* (paired, registered PLISM). The source receives mild texture augmentation (Gaussian σ 0.13–0.53 µm, down‑up ×≤1.6, sharpen, noise; each with p = 0.5). It never learns blurred → original, and has no defocus PSF or blur above about 0.5 µm. The user chose **restoration** as the goal, and a baseline before retraining.
+
+Written before running. Script: `scripts/87_blur_sweep.py`.
+- **Data:** 600 stratified PAR evaluation tiles (non‑calibration, QC‑passed), 3 scanners.
+- **Pipeline:** calib_vm with texture S60, identical to R16.31 tex_S60, with the same seeds.
+- **Blur:** applied in linear light to the source before the pipeline. Gaussian (FWHM) and disk defocus (diameter) at 1, 2, 3 and 5 µm, plus sharp.
+- **Harness check:** the sharp condition must reproduce `calib_vm_ind`. Exact equality is not required: the batch size changed 16 → 8 and bf16 numerics may differ by ≤ 1–2 grey levels.
+
+**Measures** (VM(blurred) and raw‑blurred):
+- **fid_self:** DoG correlation with the original sharp scan of the same scanner, i.e. "reconstruct the original".
+- **fid_cross:** DoG correlation with independent sharp scans of the other scanners.
+- **Fine‑band power** vs sharp raw.
+- **top‑1:** query from blurred input vs gallery from sharp input, cross‑scanner; 3 encoders.
+
+**Descriptive** (no adoption rule; this defines the retrain's targets):
+- **(a) Breakdown point:** the blur level where VM fid_self falls below raw‑blurred fid_self, or top‑1 drops by > 0.05 from sharp.
+- **(b) Restoration headroom:** the gap between VM(blurred) and VM(sharp) per level.
+- **(c) Hallucination signature:** power ≥ the sharp VM's while fid_self falls.
+
+**Planned next (R16.43b, pre‑registered after (a)–(c)):** restoration retrain.
+- Heavy physical augmentation: disk / Gaussian defocus up to 5 µm, spatially varying, motion/stitching, JPEG, noise.
+- Restoration target: the sharp original or target scanner.
+- 60k steps, held‑out‑core validation loss, checkpoints.
+- Adoption only if fid_self (restoration fidelity, not sharpness) and top‑1 improve on blurred inputs without loss on sharp inputs.
+
+### R16.42b.0 — 2026‑12‑12 — Pre‑registration: is the generator adequately trained for the GT450 code?
+
+User: "could the failure of GT450 model suggest that we did not train properly". R16.42's fidelity metric measures agreement with *other* scanners' real scans, which penalises any GT450‑specific detail even from a perfect renderer. This test uses the right ground truth: the **real GT450 scan of the same glass**.
+
+Written before running. Script: `scripts/88_gt450_fidelity.py`.
+- **Data:** PLISM GMH registered tiles (192 px, linear, S60 frame). The generator's held‑out **validation cores** vs a matched sample of 250 training locations.
+- **Rendering:** the production pipeline (GOT anchor → 2‑step generator → μ finest band), for target r ∈ {S60, GT450} and all 5 other sources (P = unseen).
+- **Comparison:** against the real target scan, centre 160 px.
+
+**Metrics.**
+- **coh:** per‑band correlation (B4 ≈ 1.8–3.7 µm, B5 finest) with the real target, maximised over ±2 px shifts. This handles residual registration; GT450 has the larger residual offset in the S60 frame.
+- **power:** band power vs the real target.
+- **Baselines:** identity (raw source) and anchor only. Gain = model − identity; core bootstrap.
+
+**Pre‑registered reading.**
+- **GT450 training deficit:** the validation gain for GT450 is < 0.5 × S60's gain in the same band.
+- **Overfitting:** the train − validation gain is > 0.02 for either target.
+- **Adequate:** neither flag, and the GT450 gain CI is > 0.
+- If deficit or overfitting is flagged, the R16.43b retrain (longer, validated, augmented) also targets GT450 and the generalisation gap.
+
+### DESIGN DECISION (user) — 2026‑12‑12 — Sharp texture target preferred; harmless invented fine detail accepted
+
+User: "we need a good model — the problem with S60 is it blurs even good microscopes and so we are losing details. so we need a sharp model even if it slightly invents harmless fine details."
+
+**Consequence.** The R16.31/R16.42 detail‑fidelity veto (agreement with other scanners' real scans) no longer blocks a sharper default. It is replaced by an explicit **harmlessness** test: cells must not be moved, created or destroyed, and FM consistency and information must hold.
+
+Observed output sharpness (fine‑band power vs raw): S60 0.464, GT450 0.494, SQ 0.500, S210 0.545.
+
+Every target keeps only about half of raw's fine‑band power, because the finest band comes from μ (flaw F1, over‑smoothing). Substantial sharpness gains therefore require the retrain (R16.43b: sharp target + a generated finest band + defocus augmentation).
+
+### R16.44.0 — Pre‑registration: sharpest harmless texture target as the new default
+
+Written before running.
+- **Candidates:** S60, SQ, S210, GT450 (existing PAR renders `tex_*` / `calib_vm_ind`) and **S360** (rendered now with `79_texture_target.py --targets=S360`, same pipeline and seeds).
+- **Data:** 600 PAR evaluation tiles (the R16.43a subset) × 3 scanners. Script: `scripts/89_sharp_harmless.py`.
+
+**Measures.**
+1. **Nucleus correspondence:** Cellpose v3 nuclei (explicit greyscale inversion, diameter 17) in the VM output from scanner a vs in the **real scan of the same tile on scanner a**. Instance F1 at IoU ≥ 0.5, plus the nucleus count ratio. Reference: real scanner a vs real scanner b (natural cross‑scanner variability).
+2. **Sharpness:** fine‑band power and Laplacian variance vs raw.
+3. **FM consistency:** same‑tile top‑1 (3 encoders) on the full PAR evaluation set, from R16.31/R16.42 (S360 encoded now).
+
+**Rule.** A candidate is *harmless* if:
+- nucleus F1 ≥ S60's − 0.02 (case bootstrap lower CI > −0.03);
+- the count ratio is within ±10% of S60's; and
+- top‑1 lower CI > −0.01 vs S60 for ≥ 2/3 encoders.
+
+The **sharpest harmless** candidate (highest fine‑band power) becomes the package default `--texture-target`. If none is harmless, S60 stays and the sharpness goal moves entirely to the R16.43b retrain.
+
+### R16.43b.0 — 2026‑12‑12 — Pre‑registration: sharp, signature‑erasing restoration retrain
+
+User: "the longer training, new augmentations, reconstruction from blur … texture is key, so a lot of steps to reconstruct texture from degraded texture, particularly in the sub‑micron range where we know the microscope signatures are, to disrupt it or overwhelm it with a synthetic signature that can be consistent."
+
+Written before running. Trainer: `scripts/90_train_sharp.py` (smoke test passed). Evaluation: `scripts/91_eval_sharp.py`. Same PLISM data, split, five target codes, GOT anchor and VMRNet architecture as `r2_cons_got`.
+
+**Changes, each motivated by a finding.**
+1. **Signature bottleneck.** The finest à‑trous band (level 0, about 0.9–1.8 µm periods: sensor noise, vendor sharpening, demosaicing, JPEG) is always erased from both generator inputs, in training and inference. The source signature physically cannot reach the output.
+2. **Absolute synthesis.** The generator produces levels 0 + 1 of the real target scanner's texture as absolute values, not a residual on the source. Output = anchor − fine(anchor) + generated. No μ (μ's over‑smoothing was flaw F1). Every output carries one synthetic signature.
+3. **Band balance.** Target = RS·(band1 + 3·band0), inverted at inference, so the low‑power finest band is not ignored by the MSE (the cause of soft outputs).
+4. **Cross‑source consistency.** Two different scanners of the same location with the same noise must give the same clean estimate (weight 1).
+5. **Degradations** (linear light): disk/Gaussian defocus 0.3–5 µm (log‑uniform, p 0.6), spatially varying focus (p 0.3), motion/stitching (p 0.15), down‑up ×≤2.5 (p 0.3), JPEG 50–95 (p 0.3), noise (p 0.5), mild sharpening (p 0.2).
+6. **Reconstruction from blur.** 30% of pairs are a forced‑blur image → its own sharp original (same scanner).
+7. **Length and monitoring.** 100k steps (vs 30k), warmup 2k, spike guard, EMA. Held‑out‑core validation every 2k steps: flow loss (sharp, 2 µm‑defocused, second source) and cross‑source consistency. Checkpoints every 20k steps.
+
+**Evaluation (R16.44b)** vs the production model (`r2_cons_got` + μ, S60), on PAR with the calib_vm colour pipeline and the same seeds. For new‑model texture targets S60 and S210, plus the R16.44 winner if different:
+- full‑set same‑tile top‑1 (3 encoders);
+- nucleus correspondence vs the real same‑scanner scan (Cellpose F1, count ratio);
+- fine‑band power and Laplacian variance;
+- **signature spread** (across‑scanner CV of fine‑band power for the same tiles);
+- restoration fid_self at disk 2/3/5 µm and Gaussian 3 µm vs the old VM and blurred raw (R16.43a).
+
+**Adoption rule** (new model + target T becomes the package default). All must hold:
+1. **Harmless** vs old S60: nucleus F1 ≥ −0.02 with lower CI > −0.03; count within ±10%.
+2. **top‑1:** lower CI > −0.01 for ≥ 2/3 encoders.
+3. **Sharper:** fine‑band power > old S60's, and > the R16.44 winner's.
+4. **Restores:** fid_self higher than the old VM at disk 2 µm and disk 3 µm.
+
+Among passing targets, choose the sharpest. Also check the validation curve: if validation loss rises while training loss falls, use the best‑validation checkpoint and report it. Signature spread is reported; the hypothesis is lower than old.
+
+If no target passes, the package keeps the current model plus the R16.44 default, and the retrain is reported as negative.
+
+### AMENDMENT (user decision, before any R16.43a/42b/44/44b results) — 2026‑12‑12 — Biology is the gate; frozen‑FM scores are secondary
+
+User: "we just need to be sure the biology is not altered as we will train a new foundation model that will learn the controlled synthetic signature that will be consistent across images. so it does not matter if it does not work well with current foundation models — if it works great, but it is okay if it does not."
+
+Applies to R16.44 and R16.44b. Written before their results exist.
+
+**Gate: biology preserved.** Output vs the real scan of the same tile on the same scanner (Cellpose v3 nuclei); vs the production default (old S60):
+- nucleus instance F1 ≥ −0.02, with lower CI > −0.03;
+- nucleus count ratio within ±10%;
+- matched‑nucleus area error (|log area ratio|) not larger by > 0.05;
+- matched‑nucleus mean OD error (staining) not larger by > 0.05.
+
+**Goal: signature controlled** (primary success measure of R16.44b):
+- **scanner‑ID accuracy:** logistic regression on the output's high‑frequency log power spectrum, 5‑fold CV grouped by case; chance 0.333. It should fall toward chance and below the old model.
+- **across‑scanner CV of fine‑band power** for the same tiles, which should fall.
+
+**Reported, not gating:**
+- frozen‑FM same‑tile top‑1 (H‑optimus‑1 / UNI2‑h / Virchow2);
+- sharpness (fine‑band power, Laplacian variance);
+- detail fidelity;
+- restoration fid_self.
+
+**Selection.** Among options that pass the biology gate, prefer the one with the lowest scanner‑ID accuracy. Then the sharpest (user preference for sharp output). The retrained model must also beat the old model on scanner‑ID accuracy to replace it.
+
+**Stated limitation.** Sub‑micron chromatin and nucleolar texture is deliberately re‑synthesised by the erasure design, so it is not faithful at that scale. Nucleus‑level biology (position, existence, size, staining) is what the gate protects. The FM study should not draw conclusions from sub‑micron chromatin pattern.
+
+### R16.43a — Result: the current VM does not restore blur; it breaks down at about 2 µm
+
+600 PAR tiles × 3 scanners. **Harness check:** sharp vs calib_vm_ind, max |Δ| 1 and mean 0.005 → OK.
+
+| blur | VM fid_self | raw‑blurred fid_self | VM power | VM top‑1 H‑opt / UNI2 / Virchow2 |
+|---|---|---|---|---|
+| sharp | 0.960 | 1.000 | 0.465 | 0.947 / 0.976 / 0.839 |
+| disk 1 µm | 0.926 | 0.979 | 0.356 | 0.948 / 0.974 / 0.826 |
+| Gaussian 1 µm | 0.895 | 0.950 | 0.287 | 0.949 / 0.975 / 0.709 |
+| disk 2 µm | 0.830 | **0.877** | 0.228 | 0.936 / 0.974 / **0.251** |
+| Gaussian 2 µm | 0.708 | **0.763** | 0.105 | 0.914 / 0.964 / **0.069** |
+| disk 3 µm | 0.628 | 0.661 | 0.122 | 0.852 / 0.936 / 0.043 |
+| Gaussian 3 µm | 0.525 | 0.576 | 0.041 | 0.751 / 0.800 / 0.026 |
+| disk 5 µm | 0.227 | 0.251 | 0.040 | 0.502 / 0.360 / 0.020 |
+| Gaussian 5 µm | 0.292 | 0.330 | 0.009 | 0.247 / 0.099 / 0.013 |
+
+- **(a) Breakdown point.** At every blur level the VM's fid_self is *below* the blurred raw tile's: the current model adds no restoration and slightly degrades further. Virchow2 consistency collapses from 2 µm (0.84 → 0.25 / 0.07). H‑opt and UNI2 hold to about 2 µm and fall by 3–5 µm.
+- **(b) Restoration headroom** is the full gap to sharp: 0.13–0.73 fid_self.
+- **(c) No hallucination signature.** Power falls monotonically with blur; the current model never invents detail on blurred input.
+- **Conclusion.** Restoration requires training for it. This motivates R16.43b.
+
+### R16.42b — Result: no overfitting; GT450 finest‑band deficit (B5) found, B4 fine
+
+PLISM GMH, validation cores vs a training sample; gains are model − identity coherence with the real target scan.
+
+| band | S60 val gain | GT450 val gain | train − val (S60 / GT450) |
+|---|---|---|---|
+| B4 | +0.007 [0.006, 0.009] | +0.005 [0.004, 0.007] | +0.000 / +0.001 |
+| B5 | +0.056 [0.051, 0.060] | +0.024 [0.021, 0.028] | −0.002 / −0.001 |
+
+- **Overfitting: none.** Train ≈ validation for both targets (|Δ| ≤ 0.002). The model generalises to held‑out cores.
+- **B4: adequate for GT450.** The gain is 0.71 × S60's, above the 0.5 threshold.
+- **B5: GT450 DEFICIT flagged.** The gain is 0.43 × S60's. B5 power for GT450 is 0.67 of the real GT450 scan vs 1.00 for S60: the finest band (from μ) under‑renders GT450's real fine texture.
+- **Answer to the user's question.** Partly yes. The generator's B4 is adequately trained for GT450; the μ‑rendered finest band is not. The R16.43b retrain replaces μ with a generated, band‑balanced finest band, which addresses exactly this.
+
+### R16.44 — Result: S210 is the sharpest biology‑preserving texture target for the current model
+
+S360 render (R16.31 harness):
+- **top‑1:** −0.010 / −0.008 / +0.003 vs S60;
+- **fidelity:** 0.721 (lowest of all, equal to raw);
+- **power:** 0.544.
+
+Biology (600 tiles × 3 scanners; Cellpose vs the real same‑scanner scan). Reference real‑scanner‑a vs real‑scanner‑b F1 = 0.670.
+
+| target | nucleus F1 (Δ vs S60 [lo]) | count Δ | area err Δ | nuclear OD err Δ | power | Laplacian var | top‑1 | biology |
+|---|---|---|---|---|---|---|---|---|
+| S60 | 0.806 | — | — | — | 0.465 | 0.201 | 0.921 / 0.968 / 0.767 | ✓ |
+| SQ | 0.839 (+0.032 [0.028]) | +4.4% | −0.013 | −0.010 | 0.500 | 0.277 | 0.925 / 0.966 / 0.758 | ✓ |
+| **S210** | 0.836 (+0.029 [0.024]) | +1.5% | −0.012 | −0.023 | **0.545** | 0.308 | 0.926 / 0.966 / **0.779** | ✓ |
+| S360 | 0.783 (−0.023 [−0.038]) | −2.0% | +0.005 | +0.007 | 0.550 | 0.311 | 0.911 / 0.960 / 0.769 | ✗ |
+| GT450 | 0.841 (+0.034 [0.028]) | +5.1% | −0.013 | −0.006 | 0.494 | 0.291 | 0.924 / 0.966 / 0.763 | ✓ |
+
+**Findings.**
+- **Sharper targets preserve nuclei *better* than S60:** SQ, S210 and GT450 have nucleus F1 +0.03 higher, area and OD errors smaller, count closer. S60's softness costs nucleus correspondence. This contradicts the worry behind R16.31, where lower "fidelity" (agreement with *other* scanners) was not a biology loss.
+- **S360 fails** the biology gate.
+- **Decision (per rule):** the package default texture target becomes **S210**: sharpest biology‑preserving, best Virchow2 top‑1, top‑1 non‑inferior 3/3. This holds unless R16.44b replaces the model.
+
+- **L1.100** — "Agreement with other scanners' scans" and "biology preserved" are different measures. S60 maximised the former and was the *worst* on nucleus correspondence among the Hamamatsu‑family/GT450 targets. Gate on biology against the same‑scanner real scan.
+
+**R16.43b relaunch note (2026‑12‑13).**
+- The first launch was stopped after about 35 min. Its log showed only step 0, which suggested more than 1 s/step.
+- Profiling with `--profile 600` on an idle GPU found the code is not slow:
+  - batch 0.006 s, degrade 0.022 s, net/optimiser/EMA 0.193 s;
+  - total ≈ 0.22 s/step;
+  - reserved GPU memory flat at 6.25 GB, so no memory creep.
+- **Cause:** the console display through `Tee-Object` lagged. A direct relaunch printed `step 500` at 111 s, once the buffer flushed, so the training itself was running at normal speed. The first run was probably healthy too.
+- Robustness edits only; the recipe is unchanged:
+  - validation runs in chunks of 16 tiles, with the allocator cache freed afterwards;
+  - spike‑guarded steps no longer `continue` past logging or checkpoints. This edit lands after launch, so the running process still has the old guard; a skipped step at a multiple of 2,000 or 20,000 only drops one log line or one intermediate checkpoint;
+  - a progress line every 500 steps.
+- Relaunched at 23:31 for 100k steps, expected to take about 6 h. The R16.44b evaluation is chained via `scripts/run_r1644b.ps1`.
+- Pre‑registration and gates are unchanged.
+
+### R16.44b result + audit — 2026‑12‑13 — sharp_v1 is NOT adoptable. Evaluation output was invalid (NaN); the model is unstable out of domain
+
+**Training (R16.43b).**
+- Completed 100k steps in 5.7 h; 142 steps were skipped by the spike guard.
+- Final validation (PLISM held‑out cores): sharp 0.651, blur2um 0.745, src2 0.555, cons 0.058. The curve was flat from about 90k.
+
+**R16.44b as run (`logs/r16_44b.log`) is INVALID.**
+- PAR fine‑band power came out at 20–180× raw (e.g. new_S360 power 101 vs raw ≈ 0.5), and nucleus F1 at 0.007–0.72.
+- **Cause:** the generator's flow trajectory diverges to NaN on some PAR tiles (S360: 64/64 tiles at 32 steps). The clamp and uint8 cast turned NaN into garbage. The scanner‑ID and spread numbers are therefore also invalid.
+
+**Stage‑by‑stage audit** (`scripts/92`–`98`):
+1. **In domain (PLISM held‑out cores) the model is sane** (`93`).
+   - Generated fine power vs the real target: 0.44 at 1 step (conditional mean) → 0.87–0.95 at 32 steps.
+   - Output difference across source scanners is 8.4e‑4, against 3.8e‑3 across noise seeds and 9.8e‑3 for real fine power. The source‑signature removal works in domain.
+   - Velocity error is smooth over t; no explosions (|v| ≤ 8).
+2. **Out of domain (PAR) it is unstable** (`94`–`97`).
+   - Max |v| is 15–70 on "good" tiles, and 10³–10⁵ on others from the very first steps.
+   - |z| grows from 4.7 to 5×10⁵ by step 5, and to 10³² later.
+   - It is tile‑wide and not tied to white background. It happens in fp32 too, and at 192‑px crops.
+   - Mechanism: VMRNet has no normalisation layers, and off‑distribution conditioning gives a high‑gain feedback along the ODE.
+3. **Sampler.**
+   - The evaluation used 2 Euler steps (`linspace(0,1,3)`), which under‑renders: 0.46× power even in domain.
+   - An x̂‑clamped sampler (x̂ = z + (1−t)v clipped; each step a convex combination) removes all NaN on PAR. S60 median power/raw becomes 0.85–1.1, but p95 is 2.4–3.4.
+   - S360 is still 4.6× median and 27× at p95, so the predictions themselves are wrong out of domain.
+4. **Design flaws found.**
+   - (a) **Leaky erase:** `x − band0(x)` leaves 15–21% of band‑0 power (the a‑trous band operator is not idempotent).
+   - (b) **Target inversion:** `fine_from(fine_target(x))` has 8% error and 1.2–1.3× power (band leakage).
+   - (c) **Train/inference anchor mismatch:** training anchored colour to the *target* scanner; the PAR/package pipeline anchors to S60 for every texture target. Non‑S60 targets are off‑distribution (S360 worst).
+   - (d) **Domain coverage:** PLISM is a single‑lab TMA with no stain/colour augmentation, and PAR conditioning falls outside it.
+   - (e) **Validation measured only the flow loss in domain.** It never sampled, and never checked NaN or power out of domain, so the failure was invisible for 6 h.
+
+- **Decision:** sharp_v1 is not adopted. The old production model stays; the package default texture target is S210 (R16.44).
+- **L1.101** — Validate a generative model by *sampling* on out‑of‑domain data (NaN rate, power ratio, p95) during training, not by in‑domain flow loss. Normalisation‑free conditional flows can diverge on unseen conditioning even when in‑domain loss is good.
+
 ### R16.38.0 — 2026‑12‑11 — Pre‑registration: fitted‑target per‑slide colour → virtual microscope vs Reinhard alone
 
 User: "check if passing the output through virtual microscope and then check if it is better than reinhard alone."

@@ -55,8 +55,10 @@ encoders H-optimus-1, UNI2-h, Virchow2; colour metric: CIE dE (nuclei / pale com
 - Compartments are weighted at their natural prevalence (nuclear share ~6-15%); equal weights over-fit nuclei (L1.88).
 - Per-slide compartment anchoring (Cellpose on every slide) adds nothing over whole-tissue GOT once OD is computed
   correctly (R16.36 re-run, L1.93) -> **Cellpose is used once, on the reference slides only.**
-- A "crisper" synthetic texture target hallucinates detail; sharper targets monotonically lower detail fidelity
-  (R16.31). Do not sharpen.
+- Sharper texture targets agree slightly *less* with other scanners' scans (R16.31), but that is not a biology
+  measure. Gated on biology vs the real same-scanner scan (nucleus F1, count, area, nuclear OD), SQ/S210/GT450 preserve
+  nuclei *better* than S60 and S360 fails (R16.44, L1.100) -> default texture target **S210**. Design decision (user):
+  a sharp output is wanted even if it invents harmless fine detail; biology must not change.
 
 **Virtual microscope**
 - Recommended pipeline (per-scanner GOT -> VM) vs Reinhard in Reinhard's worst case (R16.41, PAR, composition mismatch):
@@ -145,11 +147,20 @@ non-nuclear (1-w) and empirical glass (weight 0.1). `--empirical` uses plain poo
 source = equal-slide-weight mixture; A = Ss^-1/2 (Ss^1/2 St Ss^1/2)^1/2 Ss^-1/2, b = mt - A ms; applied to every pixel.
 VM anchor source = the target moments (identical for every slide -> composition-free). Colour profile code PLISM S60
 (fixed); the **texture target** (`render --texture-target`, the scanner whose 1.8-3.7 um texture and finest band the VM
-reproduces) defaults to S60 and may be SQ, S210, S360 or GT450 (the codes both networks were trained with).
-Sharper texture targets add fine-band power but agree *less* with independent real scans (R16.31/R16.42: fidelity
-S60 0.736 > SQ 0.732 > S210 0.730 ~ GT450 0.730 > raw 0.720; top-1 differences <= 0.01, none significant in their
-favour; GT450 failed the fidelity rule). Keep S60 unless a pre-registered experiment says otherwise; a sharper target
-is a legitimate extra arm in the FM study, not a default.
+reproduces) defaults to **S210** and may be S60, SQ, S360 or GT450 (the codes both networks were trained with).
+R16.44 (PAR, Cellpose nuclei vs the real same-scanner scan; real-vs-real rescan F1 0.670):
+
+| target | nucleus F1 | fine power | biology gate | top-1 H-opt / UNI2 / Virchow2 |
+|---|---|---|---|---|
+| S60 | 0.806 | 0.465 | pass | 0.921 / 0.968 / 0.767 |
+| SQ | 0.839 | 0.500 | pass | - |
+| **S210** | 0.836 | **0.545** | pass | 0.926 / 0.966 / **0.779** |
+| S360 | 0.783 | 0.550 | **fail** | 0.911 / 0.960 / 0.769 |
+| GT450 | 0.841 | 0.494 | pass | 0.924 / 0.966 / 0.763 |
+
+Every target still keeps only ~half of raw fine-band power, because the finest band comes from the mu network (it
+under-renders, R16.42b: GT450 finest-band gain 0.43x S60's). The current VM does **not** restore defocus: rendered
+blurred tiles are no sharper than the blurred input (R16.43a); Virchow2 top-1 collapses from ~2 um blur.
 
 **Model-training caveat (known gap):** the generator (`r2_cons_got`, PLISM TMA, 892 locations, 5 target scanners,
 30k steps x batch 16, augmentations: crops, rot/flip, texture degradations, random source/target pairs, cross-source
@@ -158,6 +169,14 @@ early loss blow-up that recovered, and has no validation-loss curve, step ablati
 rests on external generalisation (SCORPION, PAR) and information preservation, not on demonstrated convergence. If the
 FM study depends on the VM, a longer / validated retrain (e.g. 60k steps with held-out-core validation loss and
 checkpoints scored on the R16.41 benchmark) is a worthwhile pre-registered first step.
+
+**Sharp retrain attempt (R16.43b/R16.44b, 2026-12-13): failed, not shipped.** A signature-erasing generator
+(finest band removed from inputs; absolute fine bands generated; defocus up to 5 um; 100k steps) was sane on held-out
+PLISM cores but its flow ODE diverged to NaN on out-of-domain (PAR) tiles: the network has no normalisation layers.
+Also found: leaky erase (15-21% of band 0 survives), approximate band inversion, colour anchor trained on the target
+scanner but used at S60, no stain augmentation, and validation that never sampled. Lesson L1.101: validate generative
+models by *sampling out of domain* (NaN rate, power p95, nucleus F1) during training. A v2 with these fixes is in
+progress; until it passes, use the production model above.
 
 Fallbacks: a target-only map (no scanner statistics) fits each slide on its own and warns (composition leaks); paired
 calibration: `vmicroscope calibrate --src a_new --ref a_ref --out map.json` (same glass, any 90-degree rotation/flip).
