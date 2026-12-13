@@ -54,7 +54,8 @@ outputs are skipped (resumable), partial writes never replace a finished file.
 - `--mode colour` - colour map only: numba kernels on CPU threads, no GPU. Use for H-optimus-type encoders, which
   prefer minimal manipulation.
 - `--mode vm` (default) - colour map + virtual microscope (GPU strongly recommended; `--batch 0` = tiles per GPU batch
-  sized automatically from free GPU memory).
+  sized automatically from free GPU memory). `--texture-target {S60,SQ,S210,S360,GT450}` picks the scanner whose fine
+  texture is reproduced (colour unchanged); S60 (default, softest) agrees best with independent real scans.
 - Fallbacks: `--map reference_target.json` (no scanner statistics) fits each slide on its own and warns; paired glass
   calibration for prospective studies: `vmicroscope calibrate --src a_new.svs --ref a_ref.svs --out map.json`.
 - The virtual microscope was trained at ~0.44 um/px; a warning is printed for other level-0 resolutions.

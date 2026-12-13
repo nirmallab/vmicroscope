@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vmicroscope"
-version = "0.8.0"
+version = "0.8.1"
 description = "Virtual microscope: retrospective H&E scanner/stain harmonisation for whole-slide images"
 readme = "README.md"
 license = {text = "CC-BY-NC-4.0"}

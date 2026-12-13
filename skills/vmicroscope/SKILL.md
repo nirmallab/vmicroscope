@@ -143,7 +143,12 @@ non-nuclear (1-w) and empirical glass (weight 0.1). `--empirical` uses plain poo
 
 **Map maths**: tissue-weighted OD moments (tissue weight 1, glass down-weighted to 10% of tissue mass); per-scanner
 source = equal-slide-weight mixture; A = Ss^-1/2 (Ss^1/2 St Ss^1/2)^1/2 Ss^-1/2, b = mt - A ms; applied to every pixel.
-VM anchor source = the target moments (identical for every slide -> composition-free), generator target code PLISM S60.
+VM anchor source = the target moments (identical for every slide -> composition-free). Colour profile code PLISM S60
+(fixed); the **texture target** (`render --texture-target`, the scanner whose 1.8-3.7 um texture and finest band the VM
+reproduces) defaults to S60 and may be SQ, S210, S360 or GT450 (the codes both networks were trained with).
+Sharper texture targets add fine-band power but agree *less* with independent real scans (R16.31: S60 0.736 > SQ 0.732
+> S210 0.730; top-1 differences <= 0.01; R16.42 tests GT450, see the log). Keep S60 unless a pre-registered experiment
+says otherwise; a sharper target is a legitimate extra arm in the FM study, not a default.
 
 Fallbacks: a target-only map (no scanner statistics) fits each slide on its own and warns (composition leaks); paired
 calibration: `vmicroscope calibrate --src a_new --ref a_ref --out map.json` (same glass, any 90-degree rotation/flip).

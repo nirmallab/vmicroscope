@@ -19,7 +19,10 @@ SHA256 = {GENERATOR: "020f97ae99e04e5966ead7183f8698e4e78c34f67ef5012641f2d48d41
           ANCHOR_MU: "24a0a36dd5d7dbafd4884890b3d6b82e00805953ecefcee155dfa2bade4bcabe"}
 RELEASE_URL = "https://github.com/nirmallab/vmicroscope/releases/download/weights-v0.8.0"
 DEFAULT_DIR = Path.home() / ".cache" / "vmicroscope" / "weights"
-TARGET_PROFILE, TARGET_ID, RS = "PLISM S60", 4, 8.0  # generator target code (scanner order GT450,P,S210,S360,S60,SQ)
+SCANNERS = ["GT450", "P", "S210", "S360", "S60", "SQ"]  # PLISM scanner codes, in the networks' embedding order
+COLOUR_PROFILE = "S60"  # colour anchor (fixed); the texture target is selectable (--texture-target)
+TEXTURE_DEFAULT = "S60"
+RS = 8.0
 
 
 def weights_dir(arg: str = "") -> Path:
@@ -75,4 +78,6 @@ def load(d: Path, device: str):
     mk = torch.load(d / ANCHOR_MU, map_location=device)
     mu = build_mu(mk["info"], n_codes).to(device).eval()
     mu.load_state_dict(mk["model"])
-    return net, mu, gk["stats"].to(device), {"generator": str(d / GENERATOR), "anchor_mu": str(d / ANCHOR_MU)}
+    trained = sorted(set(gk["info"].get("train", [])) & set(mk["info"].get("train", [])))
+    return net, mu, gk["stats"].to(device), {"generator": str(d / GENERATOR), "anchor_mu": str(d / ANCHOR_MU),
+                                             "texture_targets": trained}

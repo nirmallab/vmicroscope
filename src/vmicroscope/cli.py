@@ -113,7 +113,8 @@ def cmd_render(a) -> None:
     kernels.warmup()
     vm = None
     if a.mode == "vm":
-        vm = VirtualMicroscope(a.weights_dir, a.device, a.nfe, a.tile, a.halo, a.seed, a.batch, not a.no_skip_bg)
+        vm = VirtualMicroscope(a.weights_dir, a.device, a.nfe, a.tile, a.halo, a.seed, a.batch, not a.no_skip_bg,
+                               a.texture_target)
     failed = []
     for k, (p, o) in enumerate(jobs):
         if Path(o).exists() and not a.overwrite:
@@ -164,8 +165,7 @@ def cmd_check(a) -> None:
         for f in (Wt.GENERATOR, Wt.ANCHOR_MU):
             ok = Wt.sha256(d / f) == Wt.SHA256[f]
             print(f"  {f}: sha256 {'OK' if ok else 'MISMATCH'}")
-        Wt.load(d, "cuda" if torch.cuda.is_available() else "cpu")
-        print("weights load OK")
+        print(f"weights load OK (texture targets: {Wt.load(d, 'cuda' if torch.cuda.is_available() else 'cpu')[3]['texture_targets']})")
     else:
         print("weights: not found (run `vmicroscope download-weights`, or set VMICROSCOPE_WEIGHTS / --weights-dir)")
 
@@ -226,6 +226,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--batch", type=int, default=0, help="generator tiles per GPU batch (0 = auto from free GPU memory)")
     p.add_argument("--nfe", type=int, default=2, help="flow steps (2 = fast default, 16 = reference)")
     p.add_argument("--seed", type=int, default=11)
+    p.add_argument("--texture-target", default="S60", choices=["S60", "SQ", "S210", "S360", "GT450"],
+                   help="scanner whose fine texture the VM reproduces (colour stays the fitted target). S60 = default "
+                        "(softest; best agreement with independent real scans, R16.31); sharper targets add partly "
+                        "invented detail")
     p.add_argument("--no-skip-bg", action="store_true", help="also run the generator on glass tiles")
     p.add_argument("--compression", default="zlib", choices=["zlib", "zstd", "lzw", "jpeg", "none"])
     p.add_argument("--max-region", default="", help="y,x,h,w sub-region (quick tests)")

@@ -93,7 +93,7 @@ class VirtualMicroscope:
     """Colour map -> fixed GOT anchor -> rectified-flow texture generator (2 flow steps) -> common finest band (mu)."""
 
     def __init__(self, weights: str = "", device: str = "", nfe: int = 2, tile: int = 512, halo: int = 128,
-                 seed: int = 11, batch: int = 0, skip_bg: bool = True):
+                 seed: int = 11, batch: int = 0, skip_bg: bool = True, texture_target: str = ""):
         import torch
 
         from . import weights as Wt
@@ -104,8 +104,13 @@ class VirtualMicroscope:
         self.dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.wdir = Wt.weights_dir(weights)
         self.net, self.mu, ST, self.winfo = Wt.load(self.wdir, self.dev)
-        self.tgt = ST[Wt.TARGET_ID][None]
-        self.tid, self.rs, self.profile = Wt.TARGET_ID, Wt.RS, Wt.TARGET_PROFILE
+        tex = texture_target or Wt.TEXTURE_DEFAULT
+        if tex not in self.winfo["texture_targets"]:
+            raise SystemExit(f"--texture-target {tex}: the networks were trained with texture targets "
+                             f"{self.winfo['texture_targets']}")
+        self.tgt = ST[Wt.SCANNERS.index(Wt.COLOUR_PROFILE)][None]  # colour anchor stays fixed
+        self.tid, self.rs = Wt.SCANNERS.index(tex), Wt.RS  # texture + finest-band code (generator and mu)
+        self.profile = {"colour": f"PLISM {Wt.COLOUR_PROFILE}", "texture": f"PLISM {tex}"}
         self.nfe, self.T, self.h, self.seed, self.skip_bg = nfe, tile, halo, seed, skip_bg
         self.batch = batch if batch > 0 else self._auto_batch()
 
@@ -174,7 +179,7 @@ class VirtualMicroscope:
 
         _write(out, gen(), H, W, T, compression, threads, slide.mpp)
         return {"mode": "vm", "seconds": time.time() - t0, "slide_quantiles": q.tolist(), "bg_tiles_skipped": skipped[0],
-                "generator": {"weights": self.winfo, "target_profile": self.profile, "nfe": self.nfe, "seed": self.seed,
+                "generator": {"weights": self.winfo, "profile": self.profile, "nfe": self.nfe, "seed": self.seed,
                               "halo": h, "skip_bg": self.skip_bg, "device": self.dev, "batch": self.batch}}
 
 
