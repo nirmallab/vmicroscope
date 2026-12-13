@@ -146,9 +146,18 @@ source = equal-slide-weight mixture; A = Ss^-1/2 (Ss^1/2 St Ss^1/2)^1/2 Ss^-1/2,
 VM anchor source = the target moments (identical for every slide -> composition-free). Colour profile code PLISM S60
 (fixed); the **texture target** (`render --texture-target`, the scanner whose 1.8-3.7 um texture and finest band the VM
 reproduces) defaults to S60 and may be SQ, S210, S360 or GT450 (the codes both networks were trained with).
-Sharper texture targets add fine-band power but agree *less* with independent real scans (R16.31: S60 0.736 > SQ 0.732
-> S210 0.730; top-1 differences <= 0.01; R16.42 tests GT450, see the log). Keep S60 unless a pre-registered experiment
-says otherwise; a sharper target is a legitimate extra arm in the FM study, not a default.
+Sharper texture targets add fine-band power but agree *less* with independent real scans (R16.31/R16.42: fidelity
+S60 0.736 > SQ 0.732 > S210 0.730 ~ GT450 0.730 > raw 0.720; top-1 differences <= 0.01, none significant in their
+favour; GT450 failed the fidelity rule). Keep S60 unless a pre-registered experiment says otherwise; a sharper target
+is a legitimate extra arm in the FM study, not a default.
+
+**Model-training caveat (known gap):** the generator (`r2_cons_got`, PLISM TMA, 892 locations, 5 target scanners,
+30k steps x batch 16, augmentations: crops, rot/flip, texture degradations, random source/target pairs, cross-source
+consistency loss) was still improving at 30k steps (training loss 0.135 -> 0.106, ~-0.006 per 10k at the end), had an
+early loss blow-up that recovered, and has no validation-loss curve, step ablation or data-scaling study. Its adequacy
+rests on external generalisation (SCORPION, PAR) and information preservation, not on demonstrated convergence. If the
+FM study depends on the VM, a longer / validated retrain (e.g. 60k steps with held-out-core validation loss and
+checkpoints scored on the R16.41 benchmark) is a worthwhile pre-registered first step.
 
 Fallbacks: a target-only map (no scanner statistics) fits each slide on its own and warns (composition leaks); paired
 calibration: `vmicroscope calibrate --src a_new --ref a_ref --out map.json` (same glass, any 90-degree rotation/flip).

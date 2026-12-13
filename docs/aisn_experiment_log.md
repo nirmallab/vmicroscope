@@ -3771,6 +3771,44 @@ User: "make this as a python package that I can install in different machines �
 
 - **L1.99** — Before timing or re‑running anything, list running processes: queued duplicate jobs silently distort speed and can overwrite results.
 
+### R16.42.0 — 2026‑12‑12 — Pre‑registration: GT450 as the texture target (user: "lets try GT450")
+
+Written before running. Same design, data, seeds and rule as R16.31 (`79_texture_target.py --targets=GT450`), with one change: the texture and finest‑band target id is GT450.
+
+**Arm validity.** Both the generator (`r2_cons_got`: train S210 / S360 / S60 / SQ / GT450) and μ (`step1_mu_v5_loP`: same list) were trained with GT450 as a target code. This is checked from the checkpoint info, so the GT450 code is learned, not untrained.
+
+**Prior expectation** (stated before running): GT450 is the sharpest PLISM scanner, with about 2.8× S60's B5 power. Under R16.31's monotone trend, fidelity is expected to fall further, and top‑1 may change by about ±0.01. Earlier hmB/hmC (R1.x), which re‑inserted GT450 fine detail, broke nuclear‑mask correspondence.
+
+**Rule** (unchanged from R16.31). GT450 replaces S60 if:
+- top‑1 lower CI > −0.01 vs S60 for ≥ 2/3 encoders; and
+- detail‑fidelity lower CI > −0.005.
+
+Power is reported. If power rises without fidelity, the extra detail is classed as hallucinated.
+
+### R16.42 — Result: GT450 texture target NOT adopted (keep S60)
+
+| Texture target | Fine‑band power vs raw | Detail fidelity | top‑1 H‑opt / UNI2 / Virchow2 |
+|---|---|---|---|
+| S60 | 0.464 | **0.736** | 0.921 / 0.968 / 0.767 |
+| GT450 | 0.494 | 0.730 | 0.924 / 0.966 / 0.763 |
+
+GT450 − S60:
+- **top‑1:** +0.003 [−0.007, 0.015] / −0.001 [−0.004, 0.001] / −0.004 [−0.015, 0.005]. Non‑inferior on 2/3 encoders (Virchow2's lower CI is −0.015 < −0.01).
+- **Fidelity:** −0.0056 [−0.0066, −0.0048]. Fails (lower CI < −0.005).
+- **Power:** +0.030 [0.022, 0.038].
+
+**Rule:** keep S60. This is the same pattern as S210 and SQ: more fine‑band power and less agreement with independent real scans, so the extra detail is partly invented. Model scores are unchanged within ±0.004.
+
+Across the four tested targets, fidelity ranks S60 0.736 > SQ 0.732 > S210 0.730 ≈ GT450 0.730, and every one beats raw (0.720). Package 0.8.1 exposes `--texture-target`; the default stays S60.
+
+**Open (user question: "how do we know the model is well trained?").**
+- The training loss of `r2_cons_got` was still falling at 30k steps: 0.135 at 5–7.5k → 0.106 at 27.5–30k, about −0.006 per 10k.
+- There was an early blow‑up in the first 2.5k steps (mean 43).
+- No validation loss, step ablation or data‑scaling study exists for this model.
+- Training data is PLISM only: one tissue microarray set, 5 target scanners.
+- Adequacy is supported only indirectly: external generalisation (SCORPION, PAR) and information preservation (G3b).
+- A step / validation‑loss study (R16.43) has been proposed to the user.
+
 ### R16.38.0 — 2026‑12‑11 — Pre‑registration: fitted‑target per‑slide colour → virtual microscope vs Reinhard alone
 
 User: "check if passing the output through virtual microscope and then check if it is better than reinhard alone."
